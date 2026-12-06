@@ -381,6 +381,22 @@ function ensureIndexSection(html, state, newCodes) {
   return html.replace(/<\/main>/i, `${section}\n</main>`);
 }
 
+function ensureFeaturedHomeButtons(html) {
+  const buttons = `          <a href="categorias/sobres-sorpresa.html" class="new-lots-home-button home-featured-button home-featured-button--surprise">Sobres Sorpresa</a>
+          <a href="categorias/liquidaciones-especiales.html" class="new-lots-home-button home-featured-button home-featured-button--liquidation">Liquidaciones Especiales</a>`;
+
+  let updated = html
+    .replace(/\s*<a href=["']categorias\/sobres-sorpresa\.html["'][^>]*>Sobres Sorpresa<\/a>\s*/gi, '\n')
+    .replace(/\s*<a href=["']categorias\/liquidaciones-especiales\.html["'][^>]*>Liquidaciones Especiales<\/a>\s*/gi, '\n');
+
+  updated = updated.replace(
+    /(<div class="d-flex flex-wrap justify-content-center gap-2 category-buttons">\s*)/i,
+    `$1\n${buttons}\n`,
+  );
+
+  return updated;
+}
+
 function ensureListControls(html, newCount) {
   const controls = `
 <section class="new-lot-controls" aria-label="Filtros de lotes">
@@ -473,7 +489,7 @@ function processIndex(siteDir, state, newCodes) {
   if (!fs.existsSync(filePath)) return false;
   const prefix = relativeAssetPrefix(filePath, siteDir);
   const original = readText(filePath);
-  const updated = ensureScript(ensureCssLink(ensureIndexSection(original, state, newCodes), prefix), prefix);
+  const updated = ensureScript(ensureCssLink(ensureFeaturedHomeButtons(ensureIndexSection(original, state, newCodes)), prefix), prefix);
   if (updated === original) return false;
   writeText(filePath, updated);
   return true;
@@ -529,6 +545,7 @@ function writeAssets(siteDir) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: min(100%, 520px);
   max-width: min(100%, 520px);
   min-height: 44px;
   padding: 14px 24px;
@@ -545,6 +562,37 @@ function writeAssets(siteDir) {
   color: #111827;
   background: #f9fafb;
   text-decoration: none;
+}
+
+.home-featured-button {
+  flex: 0 0 min(100%, 520px);
+  width: min(100%, 520px);
+  max-width: min(100%, 520px);
+  min-height: 44px;
+  padding: 14px 24px;
+  border-radius: 8px;
+  color: #fff !important;
+  font-weight: 800;
+  line-height: 1.2;
+  text-decoration: none !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .16);
+  white-space: normal;
+}
+
+.home-featured-button--surprise {
+  background: #dc2626;
+}
+
+.home-featured-button--surprise:hover {
+  background: #b91c1c;
+}
+
+.home-featured-button--liquidation {
+  background: #16a34a;
+}
+
+.home-featured-button--liquidation:hover {
+  background: #15803d;
 }
 
 @media (max-width: 640px) {

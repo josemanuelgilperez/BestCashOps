@@ -29,6 +29,10 @@
 
       <div class="card-name">{{ pallet.name }}</div>
 
+      {% if category_page == "liquidaciones-especiales.html" %}
+      <div class="card-discount">Descuento: {{ "%.0f"|format(pallet.discount or 0) }}%</div>
+      {% endif %}
+
       <div class="card-meta">
         <span>{{ pallet.total_units or 0 }} unidades</span>
       </div>

@@ -7,7 +7,12 @@
   <th class="sortable col-units" data-type="number" scope="col">Uds</th>
   <th class="sortable col-pvp" data-type="number" scope="col">PVP</th>
   <th class="sortable col-price" data-type="number" scope="col">Precio</th>
+  {% if category_page == "liquidaciones-especiales.html" %}
+  <th class="sortable col-discount" data-type="number" scope="col">Descuento</th>
+  {% endif %}
+  {% if category_page != "liquidaciones-especiales.html" %}
   <th class="sortable col-weight" data-type="number" scope="col">Peso</th>
+  {% endif %}
 	<th class="col-do num" scope="col">Dev/Over</th>
   <th class="sortable col-status" data-type="status" scope="col">Estado</th>
   <th class="management-col" scope="col">Gestion</th>
@@ -36,12 +41,17 @@
       </strong>
     {% endif %}
   </td>
+  {% if category_page == "liquidaciones-especiales.html" %}
+  <td class="num col-discount">{{ "%.0f"|format(pallet.discount or 0) }}%</td>
+  {% endif %}
+  {% if category_page != "liquidaciones-especiales.html" %}
   <td class="num col-weight">
     {% if pallet.weight is not none %}
       {{ '%.2f' % pallet.weight }}kg
     {% endif %}
   </td>
 
+  {% endif %}
   <td class="col-do">
     {{ pallet.devoluciones or 0 }}/{{ pallet.overstock or 0 }}
   </td>

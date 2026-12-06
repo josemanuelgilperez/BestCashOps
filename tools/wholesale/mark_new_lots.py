@@ -19,6 +19,7 @@ NEW_LOTS_CSS = """.new-lots-home {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: min(100%, 520px);
   max-width: min(100%, 520px);
   min-height: 44px;
   padding: 14px 24px;
@@ -35,6 +36,37 @@ NEW_LOTS_CSS = """.new-lots-home {
   color: #111827;
   background: #f9fafb;
   text-decoration: none;
+}
+
+.home-featured-button {
+  flex: 0 0 min(100%, 520px);
+  width: min(100%, 520px);
+  max-width: min(100%, 520px);
+  min-height: 44px;
+  padding: 14px 24px;
+  border-radius: 8px;
+  color: #fff !important;
+  font-weight: 800;
+  line-height: 1.2;
+  text-decoration: none !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .16);
+  white-space: normal;
+}
+
+.home-featured-button--surprise {
+  background: #dc2626;
+}
+
+.home-featured-button--surprise:hover {
+  background: #b91c1c;
+}
+
+.home-featured-button--liquidation {
+  background: #16a34a;
+}
+
+.home-featured-button--liquidation:hover {
+  background: #15803d;
 }
 
 @media (max-width: 640px) {
@@ -277,10 +309,41 @@ def patch_home(site_dir, new_codes):
         html = re.sub(r"<section class=\"new-lots-home[\s\S]*?</section>", section.strip(), html, flags=re.I)
     elif "</main>" in html.lower():
         html = re.sub(r"</main>", f"{section}\n</main>", html, count=1, flags=re.I)
+    html = ensure_featured_home_buttons(html)
     if html != original:
         path.write_text(html, encoding="utf-8")
         return True
     return False
+
+
+def ensure_featured_home_buttons(html):
+    buttons = (
+        '          <a href="categorias/sobres-sorpresa.html" '
+        'class="new-lots-home-button home-featured-button home-featured-button--surprise">'
+        'Sobres Sorpresa</a>\n'
+        '          <a href="categorias/liquidaciones-especiales.html" '
+        'class="new-lots-home-button home-featured-button home-featured-button--liquidation">'
+        'Liquidaciones Especiales</a>'
+    )
+    html = re.sub(
+        r'\s*<a href="categorias/sobres-sorpresa\.html"[^>]*>Sobres Sorpresa</a>\s*',
+        "\n",
+        html,
+        flags=re.I,
+    )
+    html = re.sub(
+        r'\s*<a href="categorias/liquidaciones-especiales\.html"[^>]*>Liquidaciones Especiales</a>\s*',
+        "\n",
+        html,
+        flags=re.I,
+    )
+    return re.sub(
+        r'(<div class="d-flex flex-wrap justify-content-center gap-2 category-buttons">\s*)',
+        rf"\1\n{buttons}\n",
+        html,
+        count=1,
+        flags=re.I,
+    )
 
 
 def ensure_home_file(site_dir, home_url):
