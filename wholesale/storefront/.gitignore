@@ -1,0 +1,27 @@
+source-snapshot/
+preview/
+__pycache__/
+*.tar.gz
+
+.private/
+
+publication-output/
+
+# Operational shipping rates; use the disabled example in clean test builds.
+shipping-rates.json
+
+# Historical operational handoffs/reports are outside the source release.
+CONTINUIDAD-VENTA-DE-LOTES.md
+production-candidate/PRODUCTION-LIVE.md
+production-candidate/STOCK-AND-LAUNCH.md
+production-candidate/CONNECTION.md
+production-candidate/ADMIN-OPERATIONS-TRACKER.md
+production-candidate/BROWSER-REVIEW.md
+production-candidate/PUBLICATION.md
+
+# Runtime data and test/build artifacts.
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.log

@@ -26,6 +26,7 @@ def test_ids(suite):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--report', type=Path, help='Write a JSON report with test identities and file hashes.')
+    parser.add_argument('--mysql', action='store_true', help='Also run explicitly configured isolated MySQL integration tests.')
     args = parser.parse_args()
     os.chdir(ROOT)
     sys.path.insert(0, str(ROOT))
@@ -46,12 +47,21 @@ def main():
     for path in sorted(TESTS.glob('test_*.js')):
         completed = subprocess.run([node, str(path)], cwd=ROOT)
         javascript[str(path.relative_to(ROOT))] = completed.returncode
-    success = result.wasSuccessful() and all(code == 0 for code in javascript.values())
+    storefront = {}
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='bestcash-test-results-') as folder:
+        for name in ['preview', 'production'] + (['mysql'] if args.mysql else []):
+            output = Path(folder)/(name+'.json')
+            run = subprocess.run([sys.executable, str(TESTS/'run_storefront.py'), '--suite', name, '--report', str(output)], cwd=ROOT)
+            storefront[name] = json.loads(output.read_text()) if output.exists() else {'success': False, 'exit_code': run.returncode}
+            if run.returncode:
+                storefront[name]['success'] = False
+    success = result.wasSuccessful() and all(code == 0 for code in javascript.values()) and all(r['success'] for r in storefront.values())
     report = {'success': success, 'python_version': platform.python_version(),
               'node_version': node_version, 'python_test_ids': identities,
               'python_tests_run': result.testsRun, 'python_failures': len(result.failures),
               'python_errors': len(result.errors), 'python_skipped': len(result.skipped),
-              'javascript_exit_codes': javascript, 'test_file_sha256': hashes}
+              'javascript_exit_codes': javascript, 'test_file_sha256': hashes, 'storefront': storefront}
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

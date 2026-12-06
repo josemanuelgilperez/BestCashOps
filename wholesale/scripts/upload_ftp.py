@@ -26,6 +26,8 @@ for _p in (str(REPO_ROOT), str(BASE_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from scripts.publish_storefront import enabled as storefront_enabled, assert_legacy_allowed, run as publish_storefront
+
 OUTPUT_DIR = BASE_DIR / "web" / "output"
 LOTES_DIR = OUTPUT_DIR / "lotes"
 
@@ -99,6 +101,7 @@ def crear_directorio_remoto(ftp: FTP, ruta: str) -> None:
 
 def subir_archivo(ftp: FTP, local: Path, remoto: str) -> None:
     """Sube un archivo en modo binario. remoto es la ruta completa desde raíz."""
+    assert_legacy_allowed()
     parent = str(Path(remoto).parent)
     if parent and parent != ".":
         crear_directorio_remoto(ftp, parent)
@@ -169,6 +172,9 @@ def subir_archivos_especificos(ftp: FTP, archivos: list[str]) -> int:
 
 
 def main():
+    if storefront_enabled():
+        publish_storefront()
+        return
     if not FTP_USER or not FTP_PASS:
         print("❌ Define FTP_USER y FTP_PASS (env o .env)")
         sys.exit(1)
@@ -182,6 +188,7 @@ def main():
         ftp = FTP(FTP_HOST, timeout=30)
         ftp.login(FTP_USER, FTP_PASS)
         ftp.set_pasv(True)
+        assert_legacy_allowed(ftp)
         print("✅ Conectado")
     except Exception as e:
         print(f"❌ Error de conexión: {e}")

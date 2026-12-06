@@ -1,0 +1,30 @@
+/* Layout scoped to the envelope calculator and its saved results. */
+#envelopes-host [hidden]{display:none!important}
+#envelopes-host .button{padding:14px 24px;min-height:48px;line-height:1.35;box-sizing:border-box;max-width:100%;white-space:normal}
+#envelopes-host .envelope-actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:12px;margin:20px 0 28px}
+#envelopes-host .envelope-actions .button{margin:0;width:auto}
+#envelopes-host .envelope-history .envelope-actions{margin:0 0 0 auto}
+#envelopes-host .envelope-card>.button{align-self:flex-end;margin-top:auto;text-align:center}
+#envelopes-host .envelope-inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:18px}
+#envelopes-host .envelope-inputs>p{grid-column:1/-1;margin:0 0 8px}
+#envelopes-host .envelope-inputs label{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0}
+#envelopes-host .envelope-inputs input,#envelopes-host .envelope-inputs select{height:50px;margin:0;box-sizing:border-box}
+#envelopes-host .envelope-inputs>.button{height:50px;margin:0;justify-self:end;align-self:end}
+@media(max-width:700px){#envelopes-host .envelope-inputs{grid-template-columns:1fr}#envelopes-host .envelope-inputs>p{grid-column:1}#envelopes-host .envelope-actions{gap:10px}#envelopes-host .button{padding:13px 20px}#envelopes-host .envelope-history{align-items:flex-start}}
+
+#envelopes-host .envelope-table-filters{display:flex;gap:20px;flex-wrap:wrap;margin:20px 0}
+#envelopes-host .envelope-table-filters label{display:flex;flex-direction:column;gap:8px;min-width:220px;flex:1}
+#envelopes-host .envelope-table-filters input,#envelopes-host .envelope-table-filters select{padding:12px;border:1px solid #b8cbd5;border-radius:8px;background:#fff;font:inherit;color:inherit}
+#envelopes-host .envelope-table-scroll{overflow-x:auto;max-width:100%;border:1px solid #c9dbe5;border-radius:10px}
+#envelopes-host .envelope-stock-table{border-collapse:collapse;width:100%;font-size:14px}
+#envelopes-host .envelope-stock-table caption{text-align:left;padding:16px;font-weight:700;background:#eaf4f9}
+#envelopes-host .envelope-stock-table th{background:#173e54;color:#fff;text-align:left}
+#envelopes-host .envelope-stock-table th,#envelopes-host .envelope-stock-table td{padding:13px 16px;border-bottom:1px solid #dce6ec;white-space:nowrap}
+#envelopes-host .envelope-stock-table tbody tr:nth-child(even){background:#f1f7fa}
+#envelopes-host .envelope-stock-table tfoot{font-weight:700;background:#eaf4f9}
+
+#envelopes-host .envelope-stock-table th{padding:0}
+#envelopes-host .envelope-sort{display:block;width:100%;padding:15px 16px;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;font-weight:700;text-align:left;white-space:nowrap;cursor:pointer}
+#envelopes-host .envelope-sort:hover{background:#245974}
+#envelopes-host .envelope-sort:focus-visible{outline:3px solid #ffcd00;outline-offset:-3px}
+#envelopes-host .envelope-table-filters>p{align-self:end;flex:1;min-width:220px}

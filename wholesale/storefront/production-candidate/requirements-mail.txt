@@ -1,0 +1,2 @@
+# PDF adjunto de facturas: instalar en el venv de commerce_server
+weasyprint==68.0
