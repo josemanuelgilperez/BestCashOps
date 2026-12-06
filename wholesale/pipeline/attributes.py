@@ -194,7 +194,7 @@ def extract_size(itemdesc):
     for pattern in SIZE_PATTERNS:
         for match in pattern.finditer(text):
             value = _normalize_size(match.group(1))
-            if match.group(2):
+            if match.lastindex and match.lastindex >= 2 and match.group(2):
                 value = f"{value}-{_normalize_size(match.group(2))}"
             first_number = re.search(r"\d{2}(?:\.\d)?", value)
             if not first_number:
