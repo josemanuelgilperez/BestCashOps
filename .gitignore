@@ -69,3 +69,5 @@ tools/data/**/*.json
 tools/data/**/*.ndjson
 tools/data/**/*.png
 tools/data/**/*.md
+# Intérpretes portátiles para la batería de pruebas
+.test-tools/

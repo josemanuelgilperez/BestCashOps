@@ -1,6 +1,6 @@
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import List, Optional
 
 from .catalog_repository import CatalogSnapshotRepository
@@ -39,13 +39,25 @@ class WallapopPublisher:
     def publish_ready(self, *, limit: Optional[int] = None, dry_run: bool = True, status: str = "active") -> PublishResult:
         candidates = WallapopProductReader(self.connection).load_candidates(
             missing_only=True,
-            ready_only=True,
-            limit=limit,
+            ready_only=False,
+            limit=None,
         )
 
+        candidates = [c for c in candidates if not (set(c.issues) - {"missing_description"})]
+        if limit:
+            candidates = candidates[:int(limit)]
         actions = []
         for candidate in candidates:
-            action = self.publish_candidate(candidate, dry_run=dry_run, status=status)
+            try:
+                if not dry_run:
+                    from ..bestcash_modules.content import prepare_ad
+                    ad = prepare_ad(candidate.asin)
+                    candidate = replace(candidate, title=ad["titulo"], description=ad["descripcion"],
+                                        seo_title=ad["titulo"], seo_description=ad["descripcion"][:200])
+                action = self.publish_candidate(candidate, dry_run=dry_run, status=status)
+            except Exception as error:
+                action = PublishAction(asin=candidate.asin, stock=candidate.stock, status=status,
+                                       dry_run=dry_run, created=False, error=str(error))
             actions.append(action)
             state = "ERROR" if action.error else ("DRY-RUN" if action.dry_run else "CREATED")
             logging.info(

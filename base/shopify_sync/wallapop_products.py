@@ -58,6 +58,8 @@ class WallapopProductCandidate:
             issues.append("no_stock")
         if not self.title:
             issues.append("missing_title")
+        if not self.description:
+            issues.append("missing_description")
         if not self.price or self.price <= 0:
             issues.append("missing_price")
         if self.min_price and self.max_price and self.min_price != self.max_price:
@@ -110,7 +112,7 @@ class WallapopProductReader:
                     MIN(ii.bestcash_price) AS min_price,
                     MAX(ii.bestcash_price) AS max_price,
                     COUNT(DISTINCT pi.id) AS product_rows,
-                    COALESCE(MAX(asp.titulo_amazon), MAX(pi.title), '') AS title,
+                    COALESCE(NULLIF(MAX(asp.titulo_breve), ''), MAX(asp.titulo_amazon), MAX(pi.title), '') AS title,
                     COALESCE(MAX(asp.descripcion), '') AS description,
                     COALESCE(MAX(asp.descripcion_tecnica), '') AS technical_description,
                     COALESCE(MAX(asp.caracteristicas), '') AS features,
@@ -215,14 +217,6 @@ def _build_body_html(candidate: WallapopProductCandidate) -> str:
     blocks = []
     if candidate.description:
         blocks.append(_paragraphs(candidate.description))
-    if candidate.features and candidate.features != candidate.description:
-        blocks.append(f"<h3>Caracteristicas</h3>{_paragraphs(candidate.features)}")
-    if (
-        candidate.technical_description
-        and candidate.technical_description != candidate.description
-        and candidate.technical_description != candidate.features
-    ):
-        blocks.append(f"<h3>Detalles tecnicos</h3>{_paragraphs(candidate.technical_description)}")
     if f"Ref. BestCash {candidate.asin}" not in candidate.description:
         blocks.append(f"<p>Ref. BestCash {html.escape(candidate.asin)}</p>")
     return "\n".join(blocks)

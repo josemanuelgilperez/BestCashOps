@@ -19,6 +19,7 @@ for _p in (REPO_ROOT, BASE_DIR):
         sys.path.insert(0, _p)
 
 from db import get_pool, DB_CONFIG
+from web.liquidation import es_liquidacion_exclusiva
 
 load_dotenv()
 
@@ -103,9 +104,10 @@ def pallet_a_dataset_entry(p):
     """Convierte un pallet de BD al formato dataset (para index) sin generar HTML."""
     raw = p.get("category")
     cat = str(raw).strip() if raw else "Sin categoría"
-    slug = slug_categoria(cat)
+    slug = "liquidaciones-especiales" if es_liquidacion_exclusiva(p) else slug_categoria(cat)
     return {
         "code": p["code"],
+        "liquidacion_exclusiva": es_liquidacion_exclusiva(p),
         "name": p["name"],
         "category_name": cat,
         "category_page": f"../categorias/{slug}.html",
@@ -330,7 +332,7 @@ def agregar_items_por_asin(items):
 def generar_ficha_pallet(p, items):
 
     html_path = os.path.join(LOTES_DIR, f"{p['code']}.html")
-    category_slug = slug_categoria(p["category"])
+    category_slug = "liquidaciones-especiales" if es_liquidacion_exclusiva(p) else slug_categoria(p["category"])
 
     items = agregar_items_por_asin(items)
 
@@ -366,6 +368,7 @@ def generar_ficha_pallet(p, items):
 
     return {
         "code": p["code"],
+        "liquidacion_exclusiva": es_liquidacion_exclusiva(p),
         "name": p["name"],
         "category_name": p["category"],
         "category_page": f"../categorias/{category_slug}.html",

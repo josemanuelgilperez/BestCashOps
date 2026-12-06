@@ -37,7 +37,23 @@ class WallapopFormattingTest(unittest.TestCase):
         )
 
         self.assertLessEqual(len(description), WALLAPOP_DESCRIPTION_MAX_CHARS)
-        self.assertTrue(description.endswith("REF. BESTCASH B012345678"))
+        self.assertTrue(description.endswith("Ref. BestCash B012345678"))
+
+    def test_description_is_one_paragraph_with_one_reference(self):
+        result = build_wallapop_description(
+            asin="B012345678",
+            description="Primera frase.\nSegunda frase.\nREF. BESTCASH B012345678",
+            features=["No duplicar características"], brand="Marca",
+        )
+        self.assertEqual(result, "Primera frase. Segunda frase. Ref. BestCash B012345678")
+        self.assertEqual(result.count("B012345678"), 1)
+
+    def test_reference_survives_truncation_and_reformatting(self):
+        first = build_wallapop_description(asin="B012345678", description="Texto útil " * 150)
+        self.assertEqual(first, build_wallapop_description(asin="B012345678", description=first))
+        self.assertLessEqual(len(first), 640)
+        self.assertNotIn("\n", first)
+        self.assertTrue(first.endswith(". Ref. BestCash B012345678"))
 
 
 if __name__ == "__main__":

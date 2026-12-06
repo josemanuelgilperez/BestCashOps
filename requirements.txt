@@ -9,3 +9,4 @@ unidecode
 pandas
 openpyxl
 reportlab
+lingua-language-detector==2.1.1

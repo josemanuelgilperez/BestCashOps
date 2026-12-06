@@ -239,6 +239,14 @@ def actualizar_estados_desde_csv():
     for row in rows:
         code = row["code"]
         status = row["status"]
+        # Serialize manual CSV updates with storefront claims on the parent row.
+        # Online reservations/sales must be resolved through their order.
+        cur.execute("SELECT code FROM boxes WHERE code=%s FOR UPDATE", (code,))
+        cur.fetchone()
+        cur.execute("SELECT owner FROM storefront_claims WHERE code=%s FOR UPDATE", (code,))
+        if cur.fetchone():
+            print(f"Pallet {code}: estado conservado por pedido web; se omite el CSV")
+            continue
         if status == "Vendido":
             cur.execute(
                 """
@@ -337,7 +345,7 @@ def build_incremental(affected_codes: set):
         OUTPUT_DIR,
         LOTES_DIR,
     )
-    from web.categories import generar_paginas_categoria
+    from web.categories import generar_colecciones_destacadas, generar_paginas_categoria
 
     # Pallets afectados con cualquier estado: su ficha debe reflejar el estado nuevo.
     pallets_afectados_todos = cargar_pallets_por_codigos_todos(affected_codes)
@@ -374,6 +382,12 @@ def build_incremental(affected_codes: set):
             slug = slugify(cat) if cat else "sin-categoria"
             archivos_subir.append(f"categorias/{slug}.html")
         print(f"📁 Regeneradas {len(categorias_afectadas)} categorías")
+
+    colecciones = generar_colecciones_destacadas(dataset)
+    for _, slug, _ in colecciones:
+        archivos_subir.append(f"categorias/{slug}.html")
+    if colecciones:
+        print(f"📁 Regeneradas {len(colecciones)} colecciones destacadas")
 
     # 5) Resumen
     generar_resumen()
@@ -460,6 +474,11 @@ def main():
     archivos = apply_new_lot_filters(archivos)
     validate_new_lot_list_pages(archivos)
 
+    from scripts.publish_storefront import enabled as storefront_enabled, run as publish_storefront, assert_legacy_allowed
+    if storefront_enabled():
+        publish_storefront()
+        return
+
     ftp_user = os.getenv("FTP_USER")
     ftp_pass = os.getenv("FTP_PASS")
     if not ftp_user or not ftp_pass:
@@ -473,6 +492,7 @@ def main():
         ftp = FTP(FTP_HOST, timeout=30)
         ftp.login(ftp_user, ftp_pass)
         ftp.set_pasv(True)
+        assert_legacy_allowed(ftp)
         n = subir_archivos_especificos(ftp, archivos)
         ftp.quit()
         print(f"\n🎉 {n} archivos subidos correctamente")

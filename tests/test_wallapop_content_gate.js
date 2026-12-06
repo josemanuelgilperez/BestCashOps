@@ -1,0 +1,22 @@
+const fs = require('fs');
+const assert = require('node:assert/strict');
+const payload = new Function('items', fs.readFileSync('tools/maintenance/wallapop_publish_payload.js', 'utf8'));
+assert.throws(() => payload([{json:{asin:'B012345678',titulo_amazon:'Título original',descripcion_tecnica:'Texto original'}}]), /sin preparar/);
+const rows = payload([{json:{asin:'B012345678',titulo_breve:'Título preparado',descripcion:'Descripción preparada.',bestcash_price:'12,95'}}]);
+assert.equal(rows.length, 1);
+assert.equal(rows[0].json.titulo_breve, 'Título preparado');
+assert.equal(rows[0].json.descripcion, 'Descripción preparada. Ref. BestCash B012345678');
+assert.equal(rows[0].json.precio, 12.95);
+const source = fs.readFileSync('tools/maintenance/wallapop_validate_import_receipt.js','utf8');
+const validate = new Function(source.slice(0,source.lastIndexOf('return validatePartialReceipt'))+'return validatePartialReceipt;')();
+const receipt = {schema_version:1,status:'committed',execution_id:'123',workflow_id:'wf',run_id:'c9b92772-882f-4a31-ab03-4bc300581a09',file_sha256:'a'.repeat(64),
+ rows:[{line:2,code:'00000001',asin:'B012345678',status:'created',item_id:1}],counts:{created:1},publication_ready:true,prepared_asins:['B012345678']};
+const originals=[{json:{item:'1',asin:'B012345678'}}];
+const run = r => validate({code:0,stdout:'BESTCASH_IMPORT_RESULT='+JSON.stringify(r)},originals,'123','wf');
+assert.equal(run(receipt).length,1);
+assert.throws(()=>run({...receipt,publication_ready:false}),/no preparados/);
+assert.throws(()=>run({...receipt,prepared_asins:[]}),/no preparados/);
+assert.throws(()=>run({...receipt,publication_ready:undefined}),/no preparados/);
+const partial={...receipt,status:'partial',rows:[...receipt.rows,{line:3,code:'00000002',asin:'B012345679',status:'rejected',reason:'ITEM vendido'}],counts:{created:1,rejected:1}};
+assert.equal(validate({code:2,stdout:'BESTCASH_IMPORT_RESULT='+JSON.stringify(partial)},[...originals,{json:{item:'2',asin:'B012345679'}}],'123','wf').length,1);
+console.log('Wallapop payload and publication receipt checks passed');

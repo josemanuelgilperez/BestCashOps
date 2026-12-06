@@ -5,6 +5,7 @@
 {% set back_url = "../index.html" %}
 
 {% block content %}
+  {% set pallets = pallets | rejectattr("liquidacion_exclusiva") | list %}
   <div class="desktop-only">
     {% include "index_table.html" %}
   </div>

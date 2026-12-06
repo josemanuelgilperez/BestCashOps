@@ -146,16 +146,16 @@ def upsert_scraped_product(conn, data):
         peso = VALUES(peso),
         peso_amazon = VALUES(peso_amazon),
         caracteristicas = VALUES(caracteristicas),
-        titulo_breve = VALUES(titulo_breve),
-        descripcion = VALUES(descripcion),
+        titulo_breve = COALESCE(NULLIF(VALUES(titulo_breve), ''), titulo_breve),
+        descripcion = COALESCE(NULLIF(VALUES(descripcion), ''), descripcion),
         descripcion_tecnica = VALUES(descripcion_tecnica),
-        hashtags = VALUES(hashtags),
+        hashtags = COALESCE(NULLIF(VALUES(hashtags), ''), hashtags),
         imagen_principal = VALUES(imagen_principal),
         imagenes_adicionales = VALUES(imagenes_adicionales),
         handle = VALUES(handle),
         vendor = VALUES(vendor),
-        seo_title = VALUES(seo_title),
-        seo_description = VALUES(seo_description),
+        seo_title = COALESCE(NULLIF(VALUES(seo_title), ''), seo_title),
+        seo_description = COALESCE(NULLIF(VALUES(seo_description), ''), seo_description),
         fecha_scraping = VALUES(fecha_scraping)
     """
     cursor.execute(query, data)

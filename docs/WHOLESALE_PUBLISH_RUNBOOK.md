@@ -134,7 +134,8 @@ pallet `Disponible` o `Reservado` que todavia no existan en
 Que hace:
 
 - intenta scraping con Crawlbase en varios dominios Amazon
-- genera textos/categoria con OpenAI cuando hay datos de producto
+- conserva los datos originales y asigna la categoría con el mapeo local
+- traduce únicamente el título cuando el detector identifica texto extranjero; no genera anuncios
 - usa `amazon_delivery` como fallback si no hay scraping
 - sube imagenes a S3 si encuentra imagenes utiles
 - inserta/actualiza `amazon_scraped_products`
@@ -427,3 +428,75 @@ Al guardar:
   procede, precios por producto similar.
 - FTP falla: validar `FTP_*` en `.env` y repetir `publish_wholesale.py --new-pallets`
   o solo `wholesale/scripts/upload_ftp.py` si HTML/finanzas ya estan correctos.
+
+## Liquidación aprobada de MP antiguos (20/09/2026)
+
+La tanda aprobada tiene 152 pallets disponibles MP<1000, con objetivo de precio
+máximo del 130% del coste y descuento mínimo del 25%. Se preservó el precio base.
+No se incluyeron los 16 reservados, diez pallets llamados Vacío/Vacio ni MP0456
+y MP0960, que no permitían el descuento mínimo sin pérdida sobre mercancía.
+
+El 30/09/2026 se añadieron 12 códigos de disfraces a la tanda, sin retirar
+ninguno: la lista vigente contiene 164 códigos y mantiene los 16 reservados
+protegidos. La copia `liquidation_codes.before-disfraces-20260930.json` conserva
+los 152 originales. El test de visibilidad comprueba el total vigente.
+
+`wholesale/web/liquidation_codes.json` contiene los códigos aprobados y los
+reservados protegidos. Es una lista explícita, no una regla que incorpora
+automáticamente nuevos pallets o reservas. `liquidation.py` mantiene los aprobados
+fuera del listado general y categorías ordinarias; sus fichas enlazan a
+Liquidaciones Especiales. Los reservados protegidos permanecen en su categoría
+y no se incluyen en Liquidaciones aunque tengan un descuento previo. Los otros
+pallets con descuento conservan el comportamiento anterior.
+
+Los filtros se aplican tanto en la generación completa como en la incremental.
+Conservar `show_pallet=1` y la categoría de producto. El resumen financiero interno
+sigue incluyendo todos los pallets. La información de auditoría de esta operación
+está en `outputs/liquidacion_mp_lt1000_20260920/` del VPS (plan, copia previa de BD
+y web, estado posterior y relación de archivos publicados).
+
+No repetir el script de aplicación de esta tanda. Antes de recalcular finanzas,
+recordar que `finance.py` puede cambiar el precio base a partir del PVP vigente;
+verificar que el precio resultante sigue cubriendo el coste y los gastos aplicables.
+
+## Scraping y textos separados (06-12-2026)
+
+`enrich.py` y el pipeline general recopilan datos e imágenes sin crear anuncios.
+Conservan título y descripción originales en `amazon_product_sources`; los campos
+`descripcion_tecnica` y `caracteristicas` contienen datos de origen y pueden estar
+en otro idioma. `titulo_amazon` contiene el título de catálogo, traducido únicamente
+si el detector local identifica texto extranjero. Los títulos ambiguos y los nombres
+compuestos solo por marca/modelo se conservan. La traducción se guarda en
+`amazon_content_cache` y se comparte entre scripts y ASINs con el mismo título.
+
+La migración aditiva es `base/amazon_import/migrations/20261206_product_content.sql`.
+La dependencia adicional es `lingua-language-detector==2.1.1`. Deben instalarse antes de activar
+los scripts. No se eliminan ni regeneran masivamente fichas existentes.
+
+`titulo_breve` y `descripcion` se reservan al anuncio de Wallapop. Un nuevo scraping
+no borra esos campos. Una reparación de precio/imágenes nunca genera textos y, si
+el ASIN ya existe, solo actualiza su precio y las imágenes que faltan.
+
+Preparación manual, sin publicar:
+
+```bash
+venv/bin/python base/amazon_import/prepare_wallapop_content.py --check-only --limit 20
+venv/bin/python base/amazon_import/prepare_wallapop_content.py --asin B012345678
+```
+
+Sin `--asin`, se buscan únicamente fichas incompletas de productos seleccionados
+(`items_info.shop_id=5`, `ok_online=1`); el límite predeterminado es 50. Con `--asin`
+se reutiliza el anuncio almacenado o se genera de nuevo si cambiaron la fuente o
+las reglas. Un producto sin selección o sin datos recopilados produce un error.
+
+La importación `tpv/insert_new_items_shops.py` prepara los anuncios solo después de
+confirmar las altas, solo para filas aceptadas de Wallapop aptas para online.
+El recibo conserva los resultados de inventario y añade `publication_ready`,
+`prepared_asins` y `publication_errors`. Si falla un anuncio, las altas confirmadas
+permanecen y el proceso devuelve código 3; la publicación debe detenerse. Una
+repetición reutiliza tanto las altas como la caché. Los resultados parciales mantienen
+el código 2 y solo acreditan las filas aceptadas.
+
+La publicación Shopify prepara los textos antes de crear cada producto; su modo
+simulación no llama a OpenAI. El cuerpo publicado usa la descripción preparada,
+sin añadir automáticamente los textos originales posiblemente extranjeros.

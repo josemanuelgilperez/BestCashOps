@@ -1,6 +1,5 @@
 import logging
 import csv
-import time
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Semaphore
@@ -13,18 +12,12 @@ from .utils import (
     generate_shopify_handle,
     traducir_categoria,
     extraer_dimensiones_y_peso,
-    construir_texto_dimensiones_peso,
     normalize_payload_dict,
 )
-from .wallapop import build_wallapop_description, build_wallapop_title
 from .attributes import extraer_atributos
 from .scraping import intentar_scraping_con_dominios
 from .images import download_and_upload_images
-from .ai import (
-    generar_contenido_completo,
-    traducir_a_espanol,
-    limpiar_dimensiones_y_extraer_peso_gramos,
-)
+from .content import save_source, source_data, spanish_title
 from .db import (
     get_connection,
     get_asins,
@@ -35,7 +28,6 @@ from .db import (
 )
 
 MAX_WORKERS = 5
-OPENAI_SEMAPHORE = Semaphore(2)
 SCRAPING_SEMAPHORE = Semaphore(3)
 IMAGE_SEMAPHORE = Semaphore(3)
 
@@ -116,6 +108,16 @@ def run_pipeline(asin=None, limit=None, from_csv=None, from_txt=None, skip_exist
                 with SCRAPING_SEMAPHORE:
                     product, scraping_domain = intentar_scraping_con_dominios(current_asin)
 
+                if not product:
+                    cursor = conn.cursor()
+                    try:
+                        cursor.execute("SELECT 1 FROM amazon_scraped_products WHERE asin=%s", (current_asin,))
+                        if cursor.fetchone():
+                            logging.info("ASIN %s: scraping fallido; se conserva ficha existente", current_asin)
+                            return
+                    finally:
+                        cursor.close()
+
                 itemdesc = sanitize_text(delivery.get("ItemDesc"))
                 atributos = extraer_atributos(itemdesc)
 
@@ -142,13 +144,10 @@ def run_pipeline(asin=None, limit=None, from_csv=None, from_txt=None, skip_exist
                     caracteristicas_raw = product.get("features", []) or []
                 features = "\n".join(caracteristicas_raw) if caracteristicas_raw else ""
 
-                with OPENAI_SEMAPHORE:
-                    contenido_ia = generar_contenido_completo(
-                        titulo_base,
-                        desc_amz or itemdesc or "",
-                        caracteristicas_raw,
-                    )
-                    time.sleep(0.3)
+                source = source_data(titulo_base, desc_amz or itemdesc, caracteristicas_raw,
+                                     scraping_domain or "delivery", atributos)
+                save_source(current_asin, source)
+                titulo_es = spanish_title(titulo_base, scraping_domain or "delivery")
 
                 if product:
                     imagenes = product.get("highResolutionImages") or product.get("images") or []
@@ -156,13 +155,6 @@ def run_pipeline(asin=None, limit=None, from_csv=None, from_txt=None, skip_exist
                         imagenes_urls = download_and_upload_images(current_asin, imagenes)
                     marca = sanitize_text(product.get("brand"))
                     dimensiones, peso = extraer_dimensiones_y_peso(product)
-                    if dimensiones is None or peso is None:
-                        texto_dim_peso = construir_texto_dimensiones_peso(product)
-                        dim_ia, peso_ia = limpiar_dimensiones_y_extraer_peso_gramos(texto_dim_peso)
-                        if not dimensiones and dim_ia:
-                            dimensiones = dim_ia
-                        if peso is None and peso_ia is not None:
-                            peso = peso_ia
                     descripcion_tecnica = "\n".join(caracteristicas_raw) if caracteristicas_raw else None
                     logging.info(
                         "ASIN %s scraping OK (%s) | imagenes=%s | precio=%s",
@@ -177,77 +169,16 @@ def run_pipeline(asin=None, limit=None, from_csv=None, from_txt=None, skip_exist
                         current_asin,
                     )
 
-                titulo = contenido_ia.get("titulo_amazon") or titulo_base
-                if atributos.get("talla"):
-                    titulo += f" T{atributos['talla']}"
-                if atributos.get("color"):
-                    titulo += f" {atributos['color']}"
-                titulo = titulo[:120]
-
-                titulo_breve = contenido_ia.get("titulo_breve") or titulo[:120]
-                caracteristicas_text = contenido_ia.get("caracteristicas") or features or None
-                hashtags = contenido_ia.get("hashtags") or None
-                vendor = contenido_ia.get("vendor") or "BestCash"
-                seo_title = contenido_ia.get("seo_title") or titulo[:120]
-                seo_description = contenido_ia.get("seo_description") or ""
-
-                descripcion = contenido_ia.get("descripcion")
-                if not descripcion:
-                    if features:
-                        descripcion = "\n".join(
-                            [f"✔️ {feat}" for feat in caracteristicas_raw[:5]]
-                        )
-                    else:
-                        descripcion = titulo
-                descripcion = build_wallapop_description(
-                    asin=current_asin,
-                    title=titulo,
-                    description=descripcion,
-                    features=caracteristicas_raw or caracteristicas_text,
-                    brand=marca,
-                    size=atributos.get("talla"),
-                    color=atributos.get("color"),
-                )
-
-                descripcion_tecnica = (
-                    contenido_ia.get("descripcion_tecnica")
-                    or descripcion_tecnica
-                    or caracteristicas_text
-                    or titulo
-                )
-
-                # Refuerzo: garantiza espanol incluso si hay fallbacks sin IA.
-                titulo = traducir_a_espanol(titulo)
-                titulo_breve = traducir_a_espanol(titulo_breve)
-                descripcion = traducir_a_espanol(descripcion)
-                descripcion_tecnica = traducir_a_espanol(descripcion_tecnica)
-                if caracteristicas_text:
-                    caracteristicas_text = traducir_a_espanol(caracteristicas_text)
-                if hashtags:
-                    hashtags = traducir_a_espanol(hashtags)
-                if dimensiones:
-                    dimensiones = traducir_a_espanol(dimensiones)
-                vendor = traducir_a_espanol(vendor)
-                seo_title = traducir_a_espanol(seo_title)
-                seo_description = traducir_a_espanol(seo_description or descripcion[:320])
-
-                titulo = (titulo or titulo_base)[:120]
-                titulo_breve = build_wallapop_title(
-                    titulo_breve or titulo,
-                    fallback_title=titulo_base,
-                    asin=current_asin,
-                )
-                descripcion = build_wallapop_description(
-                    asin=current_asin,
-                    title=titulo,
-                    description=descripcion,
-                    features=None,
-                    brand=marca,
-                    size=atributos.get("talla"),
-                    color=atributos.get("color"),
-                )
-                seo_title = (seo_title or titulo)[:120]
-                seo_description = (seo_description or descripcion[:320])[:320]
+                titulo = titulo_es[:120]
+                # Commercial fields remain empty until explicit Wallapop preparation.
+                titulo_breve = None
+                descripcion = None
+                caracteristicas_text = features or None
+                descripcion_tecnica = "\n".join(filter(None, [desc_amz, features])) or itemdesc
+                hashtags = None
+                vendor = "BestCash"
+                seo_title = None
+                seo_description = None
 
                 data = {
                     "asin": current_asin,

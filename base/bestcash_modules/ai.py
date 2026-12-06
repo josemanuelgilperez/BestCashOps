@@ -3,40 +3,27 @@ import logging
 from openai import OpenAI
 
 from .config import OPENAI_API_KEY
+from .wallapop_prompt import build_wallapop_prompt
+from .wallapop import build_wallapop_title, build_wallapop_description
 
-client = OpenAI(api_key=OPENAI_API_KEY)
+client = None
 
 
-def generar_ficha_wallapop(titulo, features, descripcion, itemdesc, atributos):
-    prompt = f"""
-Genera un anuncio optimizado para Wallapop.
+def get_client():
+    global client
+    if client is None:
+        client = OpenAI(api_key=OPENAI_API_KEY, timeout=30, max_retries=1)
+    return client
 
-FORMATO JSON:
-{{
-  "titulo": "",
-  "descripcion": ""
-}}
 
-REGLAS:
-- No inventar datos
-- Título máx 10 palabras
-- Incluir tipo + marca + atributos (talla/color si existen)
-- Descripción con ✔️
-- Frases cortas
-
-ATRIBUTOS:
-talla: {atributos.get("talla")}
-color: {atributos.get("color")}
-
-DATOS:
-ItemDesc: {itemdesc}
-Título: {titulo}
-Features: {features}
-Descripción: {descripcion}
-"""
+def generar_ficha_wallapop(titulo, features, descripcion, itemdesc, atributos, asin=""):
+    prompt = build_wallapop_prompt({
+        "asin": asin, "titulo": titulo, "caracteristicas": features,
+        "descripcion": descripcion, "itemdesc": itemdesc, "variante": atributos,
+    }, output="json")
 
     try:
-        res = client.chat.completions.create(
+        res = get_client().chat.completions.create(
             model="gpt-4o-mini",
             messages=[{"role": "user", "content": prompt}],
         )
@@ -47,42 +34,31 @@ Descripción: {descripcion}
             fin = content.rfind("}")
             if ini != -1 and fin != -1 and fin > ini:
                 content = content[ini : fin + 1]
-        return json.loads(content)
+        payload = json.loads(content)
+        payload["titulo"] = build_wallapop_title(payload.get("titulo"), asin=asin)
+        payload["descripcion"] = build_wallapop_description(asin=asin, description=payload.get("descripcion"))
+        return payload
     except Exception as exc:
         logging.warning("Fallo generando ficha IA para '%s': %s", titulo, exc)
         return {"titulo": "", "descripcion": ""}
 
 
-def generar_contenido_completo(titulo_original, descripcion_raw, caracteristicas_raw):
-    prompt = f"""
-Devuelve exclusivamente un JSON valido.
-
-Producto:
-Titulo original: {titulo_original}
-Descripcion original: {descripcion_raw}
-Caracteristicas:
-{chr(10).join(caracteristicas_raw or [])}
-
-Genera en espanol neutro y traduce cualquier texto de entrada que no este en espanol.
-No inventes datos tecnicos. Manten fidelidad a la informacion del producto.
-En hashtags usa solo espanol.
-Para SEO:
-- seo_title maximo 60 caracteres y enfocado a venta.
-- seo_description maximo 160 caracteres con llamada a la accion.
-{{
-  "titulo_amazon": "...",
-  "titulo_breve": "...",
-  "descripcion": "...",
-  "caracteristicas": "...",
-  "hashtags": "...",
-  "descripcion_tecnica": "...",
-  "vendor": "...",
-  "seo_title": "...",
-  "seo_description": "..."
-}}
+def generar_contenido_completo(titulo_original, descripcion_raw, caracteristicas_raw, asin="", atributos=None):
+    prompt = build_wallapop_prompt({
+        "asin": asin, "titulo": titulo_original, "descripcion": descripcion_raw,
+        "caracteristicas": caracteristicas_raw, "variante": atributos or {},
+    }, output="json") + """
+Para este proceso, devuelve exclusivamente JSON con estas claves:
+ titulo_amazon, titulo_breve, descripcion, caracteristicas, hashtags,
+ descripcion_tecnica, vendor, seo_title, seo_description, revision.
+Aplica las reglas del anuncio a titulo_breve y descripcion (en lugar de titulo).
+Traduce los campos auxiliares al español; conserva su información técnica verificada.
+hashtags debe estar vacío. seo_title: máximo 60 caracteres; seo_description: máximo 160.
+revision: datos pendientes o contradictorios, o Ninguno. No los incluyas en el anuncio.
 """
+
     try:
-        completion = client.chat.completions.create(
+        completion = get_client().chat.completions.create(
             model="gpt-4o-mini",
             response_format={"type": "json_object"},
             messages=[
@@ -93,7 +69,10 @@ Para SEO:
                 {"role": "user", "content": prompt},
             ],
         )
-        return json.loads(completion.choices[0].message.content)
+        payload = json.loads(completion.choices[0].message.content)
+        payload["titulo_breve"] = build_wallapop_title(payload.get("titulo_breve"), fallback_title=titulo_original, asin=asin)
+        payload["descripcion"] = build_wallapop_description(asin=asin, description=payload.get("descripcion"))
+        return payload
     except Exception as exc:
         logging.warning("Fallo generando contenido completo IA para '%s': %s", titulo_original, exc)
         return {}
@@ -103,7 +82,7 @@ def traducir_a_espanol(texto):
     if not texto:
         return texto
     try:
-        completion = client.chat.completions.create(
+        completion = get_client().chat.completions.create(
             model="gpt-4o-mini",
             messages=[
                 {
@@ -144,7 +123,7 @@ Reglas:
 - No inventes datos.
 """
     try:
-        completion = client.chat.completions.create(
+        completion = get_client().chat.completions.create(
             model="gpt-4o-mini",
             response_format={"type": "json_object"},
             messages=[

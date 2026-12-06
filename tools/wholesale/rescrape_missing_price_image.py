@@ -59,6 +59,11 @@ def parse_args():
     )
     parser.add_argument("--skip-images", action="store_true", help="No subir imagenes a S3.")
     parser.add_argument(
+        "--skip-ai",
+        action="store_true",
+        help="Compatibilidad: las reparaciones nunca generan textos ni llaman a OpenAI.",
+    )
+    parser.add_argument(
         "--max-images",
         type=int,
         default=4,
@@ -336,14 +341,21 @@ def process_asin(conn, asin, args):
             print(f"MISS {asin}: Crawlbase no devolvio producto", flush=True)
             return "miss"
 
-        record = get_delivery_record(cursor, asin)
-        data = build_scraped_data_from_product(asin, record, product, dominio)
-        data["precio"] = product_price(product)
-        patch_price_from_product(data, product)
-        data = keep_existing_when_new_is_empty(data, existing)
-        data = prepare_scraped_data_for_mysql(data)
-
-        insertar_scraped_data(data, cursor)
+        # Existing records: update price only. Preserve all text and images.
+        price = product_price(product)
+        if existing:
+            if price is not None:
+                cursor.execute("UPDATE amazon_scraped_products SET precio=%s WHERE asin=%s", (price, asin))
+        else:
+            from base.bestcash_modules.content import save_source, source_data
+            source = source_data(product.get("name"), product.get("description"),
+                                 product.get("features"), dominio)
+            save_source(asin, source)
+            cursor.execute("""INSERT INTO amazon_scraped_products
+                (asin,titulo_amazon,scraping_domain,precio,descripcion_tecnica,caracteristicas,fecha_scraping)
+                VALUES (%s,%s,%s,%s,%s,%s,NOW())""",
+                           (asin, product.get("name"), dominio, price, product.get("description"),
+                            "\n".join(product.get("features") or [])))
         conn.commit()
 
         image_count = 0

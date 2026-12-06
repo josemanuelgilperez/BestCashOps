@@ -839,3 +839,108 @@ Para integrar imagenes de forma limpia, probablemente haran falta estos nodos ad
 ### Punto delicado
 
 La rama `Append or update row in sheet` no deberia colgar directamente de `Edit Fields` como en el export original, porque asi puede marcar `PROCESADO` sin esperar a que TPV y `PUBLICAR` acaben realmente.
+
+
+## Prompt común de Wallapop (actualizado 03-11-2026)
+
+La fuente de las reglas de redacción es `base/bestcash_modules/wallapop_prompt.py`.
+La usan el generador de fichas, el pipeline principal y de respaldo y los scripts
+`update_description_title.py` y `update_from_delivery.py`. Los formatos JSON y
+bloques adaptan únicamente la salida a cada consumidor.
+
+Título: 50 caracteres. Descripción: 640, en un solo párrafo y terminada con
+`. Ref. BestCash <ASIN>`. Español de España, traducción y reformulación original,
+lenguaje sencillo y beneficios verificados; sin emojis, hashtags ni menciones a Amazon.
+El formateador Python y el payload JavaScript conservan ese formato sin añadir listas.
+Esta actualización del repositorio no modifica por sí sola el nodo desplegado de n8n:
+para actualizarlo debe copiarse `tools/maintenance/wallapop_publish_payload.js`.
+
+### Despliegue del prompt común y ajuste pendiente en n8n
+
+Desplegado el 03-11-2026 en `/root/BestCashOps` del Servidor B.
+Respaldo previo: `/root/BestCashOps-backups/wallapop-20261103T203645Z`.
+Se verificaron los hashes de los nueve archivos, cuatro pruebas de formato y
+la importación de `base.bestcash_modules.ai` con el entorno virtual de producción.
+No se regeneraron fichas existentes ni se ejecutó el workflow completo.
+
+En `Setup Wallapop Publish`:
+
+1. En la consulta de datos Amazon (`PUBLICAR | Query Amazon Data`), comprobar
+   que el SELECT incluye `titulo_breve` y `descripcion` de
+   `bestcash.amazon_scraped_products`. Si la consulta se construye en un nodo
+   Code anterior, modificar allí la lista de campos, conservando su filtro por ASIN.
+2. Sustituir el contenido del nodo que construye las filas (`Code in JavaScript2`
+   en la documentación original) por `tools/maintenance/wallapop_publish_payload.js`.
+   Su modo es ejecución una vez para todos los items.
+3. Comprobar el mapeo de `titulo_breve`, `descripcion` y `precio` en
+   `PUBLICAR | Append Rows to Sheet`.
+4. Probar primero la salida del nodo Code con datos fijados, sin ejecutar el
+   append ni marcar stock como PROCESADO; verificar 50/640 caracteres,
+   un solo párrafo y una sola referencia final `. Ref. BestCash <ASIN>`.
+5. Guardar/publicar la versión del workflow según la interfaz de n8n.
+
+El nodo Code formatea textos existentes; no llama al modelo. Para aplicar el
+nuevo estilo a fichas antiguas hay que regenerarlas explícitamente antes.
+
+## Generación diferida de anuncios (06-12-2026)
+
+El scraping general y mayorista ya no generan descripciones comerciales. La
+importación TPV de `Setup Wallapop Publish` prepara los anuncios después del commit
+para los ASINs aceptados, seleccionados para Wallapop y aptos para online. La consulta
+`a` ya incluye `titulo_breve` y `descripcion`, por lo que puede reutilizar esos textos.
+
+El código de `TPV | Validate Import Receipt` se mantiene en
+`tools/maintenance/wallapop_validate_import_receipt.js`: además de validar las altas,
+exige `publication_ready=true` y acredita que todos los ASINs aceptados estén en
+`prepared_asins`. `PUBLICAR | Build Publish Rows` debe usar
+`tools/maintenance/wallapop_publish_payload.js`; falla si falta un título o descripción
+preparados, sin fabricar descripciones a partir de datos originales. Ambos cambios
+se deben publicar juntos con el importador actualizado, sin ejecutar el workflow
+para probarlo contra la cola real.
+
+El almacenamiento de fuentes y caché se describe en `WHOLESALE_PUBLISH_RUNBOOK.md`.
+La clave de caché del anuncio incluye el ASIN, la fuente, la versión y el prompt
+completo: un cambio de reglas o de datos invalida el resultado anterior. La caché se
+protege con bloqueos MySQL entre procesos; los errores no se guardan como éxitos.
+
+### Despliegue verificado del 06-12-2026
+
+Scripts desplegados en Servidor B a las 18:23 (Europe/Madrid). Respaldo:
+`/root/BestCashOps-backups/amazon-content-20261206T172347Z`.
+La migración añade únicamente `amazon_product_sources` y `amazon_content_cache`.
+Se verificaron los hashes de 23 archivos y 60 pruebas específicas en producción.
+Las comprobaciones JavaScript del payload y del recibo también pasan en local.
+
+Workflow `Setup Wallapop Publish` publicado como
+`Scraping separado y anuncios bajo demanda`, versión
+`2a6bf9b6-fec0-43bb-b437-2142bb736dd2`. La exportación verificada conserva los
+25 nodos y todas sus conexiones; únicamente cambian `TPV | Validate Import Receipt`
+y `PUBLICAR | Build Publish Rows`. La copia anterior y la exportación verificada
+están en el mismo respaldo del Servidor B.
+
+La prueba real preparó la ficha pendiente del ASIN `B0F47G9KPV`, sin publicar
+productos y conservando el título del catálogo. Se verificaron cero llamadas para
+un título español, una llamada para traducir un título extranjero y una para crear
+el anuncio. Repetir ambas operaciones añadió cero llamadas. El resultado y la
+copia previa de la ficha están en `production-smoke.json` y
+`smoke-product-before.json`, dentro del respaldo.
+
+En el despliegue se detectó una expectativa desactualizada en
+`test_liquidation_visibility` (152 códigos frente a los 164 vigentes). Se corrigió
+posteriormente el 06/12/2026 tras verificar la ampliación de 12 códigos de disfraces
+del 30/09/2026. La configuración de liquidaciones se conserva sin cambios.
+
+### Batería sincronizada (06-12-2026)
+
+Local y producción ejecutan las mismas 77 pruebas Python y el mismo archivo de
+comprobaciones JavaScript mediante `venv/bin/python tests/run_all.py`.
+El ejecutor admite `--report /ruta/informe.json` y registra los identificadores de
+las pruebas, sus resultados y los hashes SHA-256 de todos los archivos de tests.
+Se verificó la igualdad exacta de estos identificadores y hashes entre entornos.
+Ambas ejecuciones pasan; ambas usan Node.js v22.22.0.
+
+Producción usa el intérprete portátil `.test-tools/node/bin/node`, excluido de Git.
+Se sincronizó también el módulo `tools/maintenance/n8n_ssh_guard.py` que importan
+siete tests, sin activar ningún servicio o temporizador. El respaldo completo de
+la carpeta anterior y los informes comparados se conservan en
+`/root/BestCashOps-backups/test-sync-20261206T173215Z/`.

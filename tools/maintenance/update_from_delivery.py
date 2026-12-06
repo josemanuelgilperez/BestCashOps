@@ -1,11 +1,14 @@
 import os
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from base.bestcash_modules.content import save_source, source_data, spanish_title
 import csv
 import html
 import re
 import json
 import unicodedata
 import mysql.connector
-from openai import OpenAI
 from dotenv import load_dotenv, find_dotenv
 from datetime import datetime
 from unidecode import unidecode
@@ -22,7 +25,6 @@ db_config = {
     'database': os.getenv('DB_NAME', 'bestcash')
 }
 
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 # -----------------------------------
 # FUNCIONES AUXILIARES
@@ -49,20 +51,6 @@ def generate_shopify_handle(title, asin):
     product_name = unidecode(title or f"producto-{asin}")
     cleaned_name = re.sub(r'[^a-zA-Z0-9\s]', '', product_name).lower()
     return f"{'-'.join(cleaned_name.split())}-{asin}"
-
-def get_completion(prompt):
-    try:
-        completion = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {"role": "system", "content": "Eres un redactor experto en productos de ecommerce. Responde SIEMPRE en español, sin comillas innecesarias."},
-                {"role": "user", "content": prompt}
-            ]
-        )
-        return sanitize_text(completion.choices[0].message.content.strip())
-    except Exception as e:
-        print(f"[ERROR OpenAI]: {e}")
-        return ""
 
 # -----------------------------------
 # BASE DE DATOS
@@ -102,19 +90,19 @@ def update_scraped_data(data):
         )
         ON DUPLICATE KEY UPDATE
             categoria=VALUES(categoria),
-            titulo_amazon=VALUES(titulo_amazon),
+            titulo_amazon=COALESCE(NULLIF(titulo_amazon, ''), VALUES(titulo_amazon)),
             precio_coste=VALUES(precio_coste),
             precio_amazon=VALUES(precio_amazon),
             rate=VALUES(rate),
             peso_amazon=VALUES(peso_amazon),
-            titulo_breve=VALUES(titulo_breve),
-            descripcion=VALUES(descripcion),
-            descripcion_tecnica=VALUES(descripcion_tecnica),
-            hashtags=VALUES(hashtags),
-            handle=VALUES(handle),
+            titulo_breve=COALESCE(NULLIF(VALUES(titulo_breve), ''), titulo_breve),
+            descripcion=COALESCE(NULLIF(VALUES(descripcion), ''), descripcion),
+            descripcion_tecnica=COALESCE(NULLIF(descripcion_tecnica, ''), VALUES(descripcion_tecnica)),
+            hashtags=COALESCE(NULLIF(VALUES(hashtags), ''), hashtags),
+            handle=COALESCE(NULLIF(handle, ''), VALUES(handle)),
             vendor=VALUES(vendor),
-            seo_title=VALUES(seo_title),
-            seo_description=VALUES(seo_description),
+            seo_title=COALESCE(NULLIF(VALUES(seo_title), ''), seo_title),
+            seo_description=COALESCE(NULLIF(VALUES(seo_description), ''), seo_description),
             fecha_scraping=VALUES(fecha_scraping)
         """
         cursor.execute(query, data)
@@ -169,14 +157,16 @@ if __name__ == "__main__":
                 continue
 
             item_desc = sanitize_text(delivery.get('ItemDesc')) or asin
-            titulo_breve = get_completion(f"Redacta un título breve en español para este producto: {item_desc}")
-            descripcion = get_completion(f"Redacta una descripción atractiva en español para: {item_desc}")
-            hashtags = get_completion(f"Genera 5 hashtags en español para este producto: {item_desc}")
+            save_source(asin, source_data(item_desc))
+            title_es = spanish_title(item_desc, "delivery")
+            titulo_breve = None
+            descripcion = None
+            hashtags = None
 
             data = {
                 'asin': asin,
                 'categoria': traducir_categoria(delivery.get('GLDesc')),
-                'titulo_amazon': item_desc,
+                'titulo_amazon': title_es,
                 'precio_coste': delivery.get('UnitRecovery'),
                 'precio_amazon': delivery.get('UnitCost'),
                 'rate': delivery.get('RecoveryRate'),
@@ -185,7 +175,7 @@ if __name__ == "__main__":
                 'descripcion': descripcion,
                 'descripcion_tecnica': item_desc,
                 'hashtags': hashtags,
-                'handle': generate_shopify_handle(titulo_breve, asin),
+                'handle': generate_shopify_handle(title_es, asin),
                 'vendor': 'BestCash',
                 'seo_title': titulo_breve,
                 'seo_description': descripcion,

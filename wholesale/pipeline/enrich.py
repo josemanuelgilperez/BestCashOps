@@ -20,7 +20,7 @@ for _p in (REPO_ROOT, BASE_DIR):
 
 from db import get_connection
 from unidecode import unidecode
-from openai import OpenAI
+from base.bestcash_modules.content import save_source, source_data, spanish_title
 import boto3
 from botocore.exceptions import ProfileNotFound
 import time
@@ -69,25 +69,6 @@ def _get_s3_client():
 
     return _s3_client
 
-
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-
-# ------------------------------
-# FUNCIONES AUXILIARES
-# ------------------------------
-def get_completion(prompt):
-    try:
-        completion = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {"role": "system", "content": "Eres un asistente experto en redacción y clasificación de productos. Responde siempre en español, sin comillas innecesarias."},
-                {"role": "user", "content": prompt}
-            ]
-        )
-        return completion.choices[0].message.content.strip().replace('"', '').replace("'", "")
-    except Exception as e:
-        print(f"[ERROR] OpenAI: {e}")
-        return ""
 
 def seo_friendly_filename(text):
     text = unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode('ascii')
@@ -280,47 +261,6 @@ def traducir_categoria(gl_key):
         "gl_wireless": "Dispositivos inalámbricos / móviles"
     }
     return gl_mapeo.get(gl_key, None)
-
-def generar_contenido_ia(titulo_original, descripcion_raw, caracteristicas_raw):
-
-    prompt = f"""
-Devuelve exclusivamente un JSON válido.
-
-Producto:
-Título original: {titulo_original}
-Descripción original: {descripcion_raw}
-Características:
-{chr(10).join(caracteristicas_raw or [])}
-
-Genera en español:
-
-{{
-  "titulo_amazon": "...",
-  "titulo_breve": "...",
-  "descripcion": "...",
-  "caracteristicas": "...",
-  "hashtags": "..."
-}}
-"""
-
-    def llamada_openai():
-        completion = client.chat.completions.create(
-            model="gpt-4o-mini",
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": "Eres experto en redacción ecommerce. Devuelve solo JSON válido."},
-                {"role": "user", "content": prompt}
-            ]
-        )
-        return json.loads(completion.choices[0].message.content)
-
-    try:
-        # 🔹 Retry aplicado aquí
-        return retry(llamada_openai, retries=3, delay=2)
-
-    except Exception as e:
-        print(f"[ERROR OpenAI tras reintentos]: {e}")
-        return {}
 
 def retry(func, retries=3, delay=2):
     """
@@ -575,14 +515,14 @@ def insertar_scraped_data(data, cursor):
         imagen_principal     = VALUES(imagen_principal),
         imagenes_adicionales = VALUES(imagenes_adicionales),
         caracteristicas      = VALUES(caracteristicas),
-        titulo_breve         = VALUES(titulo_breve),
-        descripcion          = VALUES(descripcion),
+        titulo_breve         = COALESCE(NULLIF(VALUES(titulo_breve), ''), titulo_breve),
+        descripcion          = COALESCE(NULLIF(VALUES(descripcion), ''), descripcion),
         descripcion_tecnica  = VALUES(descripcion_tecnica),
-        hashtags             = VALUES(hashtags),
+        hashtags             = COALESCE(NULLIF(VALUES(hashtags), ''), hashtags),
         handle               = VALUES(handle),
         vendor               = VALUES(vendor),
-        seo_title            = VALUES(seo_title),
-        seo_description      = VALUES(seo_description),
+        seo_title            = COALESCE(NULLIF(VALUES(seo_title), ''), seo_title),
+        seo_description      = COALESCE(NULLIF(VALUES(seo_description), ''), seo_description),
         fecha_scraping       = VALUES(fecha_scraping)
     """
 
@@ -649,17 +589,12 @@ def build_scraped_data_from_product(asin, record, product, dominio):
     desc_raw = product.get("description", "") or ""
     caracteristicas_raw = product.get("features", []) or []
 
-    contenido_ia = generar_contenido_ia(
-        titulo_original,
-        desc_raw,
-        caracteristicas_raw
-    )
-
-    titulo_amazon = contenido_ia.get("titulo_amazon", titulo_original)
-    titulo_breve = contenido_ia.get("titulo_breve", titulo_amazon)
-    descripcion = contenido_ia.get("descripcion", desc_raw)
-    caracteristicas = contenido_ia.get("caracteristicas", "")
-    hashtags = contenido_ia.get("hashtags", "")
+    save_source(asin, source_data(titulo_original, desc_raw, caracteristicas_raw, scraping_domain))
+    titulo_amazon = spanish_title(titulo_original, scraping_domain)
+    titulo_breve = None
+    descripcion = None
+    caracteristicas = "\n".join(str(x) for x in caracteristicas_raw)
+    hashtags = None
 
     raw_price = get_product_price(product)
 
@@ -684,11 +619,11 @@ def build_scraped_data_from_product(asin, record, product, dominio):
         "caracteristicas": caracteristicas,
         "titulo_breve": titulo_breve,
         "descripcion": descripcion,
-        "descripcion_tecnica": caracteristicas,
+        "descripcion_tecnica": "\n".join(filter(None, [desc_raw, caracteristicas])),
         "hashtags": hashtags,
         "handle": generate_shopify_handle(titulo_amazon, asin),
         "vendor": "BestCash",
-        "seo_title": titulo_amazon,
+        "seo_title": None,
         "seo_description": descripcion,
         "fecha_scraping": datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
     }
@@ -697,20 +632,15 @@ def build_scraped_data_from_product(asin, record, product, dominio):
 def build_scraped_data_from_delivery(asin, record):
     item_desc = record.get("ItemDesc") or asin
 
-    contenido_ia = generar_contenido_ia(
-        item_desc,
-        item_desc,
-        []
-    )
-
-    titulo_amazon = contenido_ia.get("titulo_amazon", item_desc)
-    titulo_breve = contenido_ia.get("titulo_breve", titulo_amazon)
-    descripcion = contenido_ia.get("descripcion", item_desc)
-    hashtags = contenido_ia.get("hashtags", "")
+    save_source(asin, source_data(item_desc))
+    titulo_amazon = spanish_title(item_desc, "delivery")
+    titulo_breve = None
+    descripcion = None
+    hashtags = None
 
     return {
         "asin": asin,
-        "scraping_domain": "es",
+        "scraping_domain": "delivery",
         "categoria": traducir_categoria(record.get("GLDesc")),
         "titulo_amazon": titulo_amazon,
         "marca": None,
@@ -730,7 +660,7 @@ def build_scraped_data_from_delivery(asin, record):
         "hashtags": hashtags,
         "handle": generate_shopify_handle(titulo_amazon, asin),
         "vendor": "BestCash",
-        "seo_title": titulo_amazon,
+        "seo_title": None,
         "seo_description": descripcion,
         "fecha_scraping": datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
     }

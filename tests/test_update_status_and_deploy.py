@@ -5,7 +5,7 @@ from datetime import date
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 
 MODULE_PATH = (
@@ -50,6 +50,11 @@ class FakeCursor:
         if "UPDATE boxes" in sql:
             self.rowcount = 1
 
+    def fetchone(self):
+        if 'FROM storefront_claims' in self.executed[-1][0]:
+            return getattr(self, 'claim', None)
+        return ('MP1214',)
+
     def fetchall(self):
         return [
             ("reservado_para",),
@@ -81,6 +86,30 @@ class FakeConnection:
 
 
 class UpdateStatusAndDeployTest(unittest.TestCase):
+    def test_online_claim_is_not_overwritten_by_csv(self):
+        module = load_module()
+        connection = FakeConnection()
+        connection.cursor_instance.claim = ('BC-existing',)
+        with NamedTemporaryFile('w+', encoding='utf-8', suffix='.csv') as handle:
+            handle.write('code,status,fecha_venta\nMP1214,Vendido,23/09/2026\n')
+            handle.flush()
+            module.CSV_PATH = Path(handle.name)
+            module.get_connection = lambda: connection
+            self.assertEqual(module.actualizar_estados_desde_csv(), set())
+        self.assertFalse(any('UPDATE boxes' in sql for sql, _ in connection.cursor_instance.executed))
+
+    def test_status_publication_uses_new_design_when_active(self):
+        module = load_module()
+        module.actualizar_estados_desde_csv = lambda: {'MP1214'}
+        module.build_incremental = lambda codes: ['lotes/index.html']
+        module.apply_new_lot_filters = lambda paths: paths
+        module.validate_new_lot_list_pages = lambda paths: None
+        publish = Mock()
+        bridge = types.SimpleNamespace(enabled=lambda: True, run=publish, assert_legacy_allowed=Mock())
+        with patch.dict(sys.modules, {'scripts.publish_storefront': bridge}):
+            module.main()
+        publish.assert_called_once_with()
+
     def test_sold_row_keeps_reservation_names_from_csv(self):
         module = load_module()
 
