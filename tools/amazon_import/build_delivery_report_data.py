@@ -8,6 +8,7 @@ import csv
 import json
 import os
 import re
+import sys
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
@@ -58,6 +59,21 @@ GL_TRANSLATIONS = {
     "gl_wine": "Vino",
     "gl_wireless": "Telefonía y accesorios",
     "(Sin GLDesc)": "Sin GL",
+}
+
+MONTH_NAMES_ES = {
+    "01": "Enero",
+    "02": "Febrero",
+    "03": "Marzo",
+    "04": "Abril",
+    "05": "Mayo",
+    "06": "Junio",
+    "07": "Julio",
+    "08": "Agosto",
+    "09": "Septiembre",
+    "10": "Octubre",
+    "11": "Noviembre",
+    "12": "Diciembre",
 }
 
 COST_BUCKETS = [
@@ -209,6 +225,15 @@ def manifest_info(path: Path) -> tuple[str, str]:
     return country, f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:]}"
 
 
+def period_info(source_dir: Path) -> tuple[str, str]:
+    match = re.search(r"(\d{4})_(\d{2})$", source_dir.name)
+    if not match:
+        return source_dir.name, source_dir.name
+    year, month = match.groups()
+    month_name = MONTH_NAMES_ES.get(month, month)
+    return source_dir.name, f"{month_name} {year}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-dir", required=True)
@@ -216,7 +241,11 @@ def main() -> int:
     args = parser.parse_args()
 
     source_dir = Path(args.source_dir)
-    files = sorted(source_dir.glob("Liq_FBA_WeeklyManifest_V3_*_ND72B.txt*"))
+    manifest_candidates = sorted(source_dir.glob("Liq_FBA_WeeklyManifest_V3_*_ND72B.txt*"))
+    files = [path for path in manifest_candidates if MANIFEST_RE.match(path.name)]
+    skipped_files = [path for path in manifest_candidates if path not in files]
+    for path in skipped_files:
+        print(f"Skipping unrecognized manifest file: {path.name}", file=sys.stderr)
     if not files:
         raise SystemExit(f"No manifest files found in {source_dir}")
 
@@ -568,12 +597,15 @@ def main() -> int:
     asin_report.sort(key=lambda row: (-row["units"], -row["total_unitcost_value"], row["asin"]))
 
     summary = finalize_bucket("TOTAL", all_bucket)
+    period_code, period_label = period_info(source_dir)
     summary.update(
         {
             "files": len(files),
             "categories": len(categories),
             "report_categories": len(report_categories),
             "source_dir": str(source_dir),
+            "period_code": period_code,
+            "period_label": period_label,
         }
     )
 

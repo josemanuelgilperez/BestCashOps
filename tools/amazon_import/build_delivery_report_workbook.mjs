@@ -228,10 +228,11 @@ const costFormats = {
 };
 
 const summary = data.summary;
+const periodLabel = summary.period_label ?? "Periodo";
 const resumen = ws("Resumen");
 setTitle(
   resumen,
-  "Informe entregas Amazon - Agosto 2026",
+  `Informe entregas Amazon - ${periodLabel}`,
   `Fuente: ${summary.source_dir}. Informe por fecha de manifiesto, agrupando DE/ES/FR/IT y usando siempre GLDesc como categoría uniforme.`
 );
 metricCards(resumen, [
@@ -318,7 +319,7 @@ for (const week of data.weekly_summary) {
 const tramos = ws("Tramos_coste");
 setTitle(
   tramos,
-  "Tramos de coste Amazon - Agosto 2026",
+  `Tramos de coste Amazon - ${periodLabel}`,
   "Distribución de unidades por tramos de UnitCost, ponderada por Units. Sirve para detectar concentración de producto barato."
 );
 metricCards(tramos, [
@@ -356,7 +357,7 @@ tramos.freezePanes.freezeRows(7);
 const topAsin = ws("Top_ASIN");
 setTitle(
   topAsin,
-  "Top ASIN - Agosto 2026",
+  `Top ASIN - ${periodLabel}`,
   "Top 500 ASIN agregados por ASIN real, ordenados por unidades descendentes. Incluye GL y traducción española."
 );
 writeTable(
@@ -418,9 +419,7 @@ console.log(errors.ndjson);
 
 const previewRanges = [
   ["Resumen", "A1:L50"],
-  ["Semana_20260802", "A1:L40"],
-  ["Semana_20260809", "A1:L40"],
-  ["Semana_20260816", "A1:L40"],
+  ...data.weekly_summary.map((week) => [`Semana_${week.manifest_date.replaceAll("-", "")}`, "A1:L40"]),
   ["Tramos_coste", "A1:K35"],
   ["Top_ASIN", "A1:L35"],
 ];
