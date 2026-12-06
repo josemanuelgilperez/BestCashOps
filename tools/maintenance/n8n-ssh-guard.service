@@ -1,0 +1,12 @@
+[Unit]
+Description=Recycle idle n8n SSH sessions leaking MySQL sockets
+After=network.target ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/n8n_ssh_guard.py --source 212.227.110.239 --threshold 256 --apply
+TimeoutStartSec=20
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

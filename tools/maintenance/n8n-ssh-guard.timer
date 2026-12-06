@@ -1,0 +1,11 @@
+[Unit]
+Description=Check leaked n8n SSH sockets every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+Unit=n8n-ssh-guard.service
+
+[Install]
+WantedBy=timers.target
