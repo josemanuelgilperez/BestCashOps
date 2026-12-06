@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS box_items (
  pvp_ud DECIMAL(12,2), precio_lote_ud DECIMAL(12,2), FOREIGN KEY(box_code) REFERENCES boxes(code) ON DELETE RESTRICT ON UPDATE RESTRICT, INDEX box_code_idx(box_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_spanish2_ci;
 CREATE TABLE IF NOT EXISTS amazon_scraped_products (
- asin VARCHAR(20) PRIMARY KEY, titulo_amazon TEXT, titulo_breve VARCHAR(50),
+ asin VARCHAR(20) PRIMARY KEY, precio VARCHAR(100), titulo_amazon TEXT, titulo_breve VARCHAR(50),
  descripcion_tecnica TEXT, precio_amazon DECIMAL(12,2), precio_coste DECIMAL(12,3)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_spanish2_ci;
 CREATE TABLE IF NOT EXISTS amazon_delivery (

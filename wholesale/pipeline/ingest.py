@@ -215,23 +215,6 @@ def _cell_str(val):
 def process_file(filepath, mapping):
     code, name = extract_code_and_name(filepath, mapping)
 
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    price_cache = {}
-
-    # --- BOX ---
-    cursor.execute("SELECT COUNT(*) FROM boxes WHERE code=%s", (code,))
-    exists = cursor.fetchone()[0] > 0
-
-    if not exists:
-        cursor.execute("""
-            INSERT INTO boxes (code, name, units, weight, overstock, devoluciones)
-            VALUES (%s, %s, 0, 0, 0, 0)
-        """, (code, name))
-    else:
-        cursor.execute("DELETE FROM box_items WHERE box_code=%s", (code,))
-
     # --- LEER EXCEL ---
     df = pd.read_excel(filepath)
     cols = _resolve_excel_columns(df)
@@ -241,84 +224,109 @@ def process_file(filepath, mapping):
             f"Cabeceras en el Excel: {list(df.columns)}"
         )
 
-    print(
-        f"   Columnas: asin={cols['asin']!r}, units={cols['units']!r}, "
-        f"peso={cols['weight']!r}, motivo={cols['reason']!r}"
-    )
-
-    total_units = 0
-    total_weight = 0
-    overstock = 0
-    devoluciones = 0
-    filas_insertadas = 0
-    asins_excel = []
-
-    for _, row in df.iterrows():
-        asin = _cell_str(row.get(cols["asin"]))
-        if asin:
-            asins_excel.append(asin)
-
-    delivery_descriptions = preload_delivery_descriptions(cursor, asins_excel)
-    variants_found = 0
-
-    for _, row in df.iterrows():
-
-        asin = _cell_str(row.get(cols["asin"]))
-        units = safe_int(row.get(cols["units"]))
-        weight = safe_float(row.get(cols["weight"])) if cols["weight"] else 0.0
-        reason = row.get(cols["reason"]) if cols["reason"] else None
-
-        if not asin or units <= 0:
-            total_weight += weight
-            continue
-
-        # PRECIO
-        if asin in price_cache:
-            pvp = price_cache[asin]
-        else:
+    conn = get_connection()
+    cursor = None
+    try:
+        conn.start_transaction(isolation_level="READ COMMITTED")
+        cursor = conn.cursor()
+        # Same lock order as checkout: parent pallet, then its claim.
+        cursor.execute("SELECT code FROM boxes WHERE code=%s FOR UPDATE", (code,))
+        exists = cursor.fetchone() is not None
+        cursor.execute("SELECT owner FROM storefront_claims WHERE code=%s FOR UPDATE", (code,))
+        if cursor.fetchone():
+            raise ValueError(f"{code}: contenido bloqueado por pedido web; no se reimporta")
+        if not exists:
             cursor.execute("""
-                SELECT COALESCE(precio, precio_amazon)
-                FROM amazon_scraped_products
-                WHERE asin=%s
-            """, (asin,))
-            r = cursor.fetchone()
-            pvp = float(r[0]) if r and r[0] else 0.0
-            price_cache[asin] = pvp
+                INSERT INTO boxes (code, name, units, weight, overstock, devoluciones)
+                VALUES (%s, %s, 0, 0, 0, 0)
+            """, (code, name))
+        else:
+            cursor.execute("DELETE FROM box_items WHERE box_code=%s", (code,))
+        price_cache = {}
 
-        size, color = extract_size_color(asin, delivery_descriptions.get(asin.upper(), ""))
-        if size and color:
-            variants_found += 1
+        print(
+            f"   Columnas: asin={cols['asin']!r}, units={cols['units']!r}, "
+            f"peso={cols['weight']!r}, motivo={cols['reason']!r}"
+        )
 
-        # INSERT
+        total_units = 0
+        total_weight = 0
+        overstock = 0
+        devoluciones = 0
+        filas_insertadas = 0
+        asins_excel = []
+
+        for _, row in df.iterrows():
+            asin = _cell_str(row.get(cols["asin"]))
+            if asin:
+                asins_excel.append(asin)
+
+        delivery_descriptions = preload_delivery_descriptions(cursor, asins_excel)
+        variants_found = 0
+
+        for _, row in df.iterrows():
+
+            asin = _cell_str(row.get(cols["asin"]))
+            units = safe_int(row.get(cols["units"]))
+            weight = safe_float(row.get(cols["weight"])) if cols["weight"] else 0.0
+            reason = row.get(cols["reason"]) if cols["reason"] else None
+
+            if not asin or units <= 0:
+                total_weight += weight
+                continue
+
+            # PRECIO
+            if asin in price_cache:
+                pvp = price_cache[asin]
+            else:
+                cursor.execute("""
+                    SELECT COALESCE(precio, precio_amazon)
+                    FROM amazon_scraped_products
+                    WHERE asin=%s
+                """, (asin,))
+                r = cursor.fetchone()
+                pvp = float(r[0]) if r and r[0] else 0.0
+                price_cache[asin] = pvp
+
+            size, color = extract_size_color(asin, delivery_descriptions.get(asin.upper(), ""))
+            if size and color:
+                variants_found += 1
+
+            # INSERT
+            cursor.execute("""
+                INSERT INTO box_items (box_code, asin, quantity, size, color, pvp_ud)
+                VALUES (%s, %s, %s, %s, %s, %s)
+            """, (code, asin, units, size, color, pvp))
+
+            filas_insertadas += 1
+            total_units += units
+            total_weight += weight
+
+            cat = classify_reason(reason)
+            if cat == 'overstock':
+                overstock += units
+            elif cat == 'devoluciones':
+                devoluciones += units
+
+        # --- UPDATE BOX ---
+        pct_over = (overstock / total_units * 100) if total_units else 0
+        pct_dev = (devoluciones / total_units * 100) if total_units else 0
+
         cursor.execute("""
-            INSERT INTO box_items (box_code, asin, quantity, size, color, pvp_ud)
-            VALUES (%s, %s, %s, %s, %s, %s)
-        """, (code, asin, units, size, color, pvp))
+            UPDATE boxes
+            SET name=%s, units=%s, weight=%s,
+                overstock=%s, devoluciones=%s
+            WHERE code=%s
+        """, (name, total_units, total_weight, pct_over, pct_dev, code))
 
-        filas_insertadas += 1
-        total_units += units
-        total_weight += weight
-
-        cat = classify_reason(reason)
-        if cat == 'overstock':
-            overstock += units
-        elif cat == 'devoluciones':
-            devoluciones += units
-
-    # --- UPDATE BOX ---
-    pct_over = (overstock / total_units * 100) if total_units else 0
-    pct_dev = (devoluciones / total_units * 100) if total_units else 0
-
-    cursor.execute("""
-        UPDATE boxes
-        SET name=%s, units=%s, weight=%s,
-            overstock=%s, devoluciones=%s
-        WHERE code=%s
-    """, (name, total_units, total_weight, pct_over, pct_dev, code))
-
-    conn.commit()
-    cursor.close()
-    conn.close()
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conn.close()
 
     if filas_insertadas == 0:
         print(

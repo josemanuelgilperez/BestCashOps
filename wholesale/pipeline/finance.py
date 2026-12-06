@@ -124,7 +124,7 @@ def _filtro_codes_sql(codes):
     return f" AND b.code IN ({placeholders})", codes
 
 
-def obtener_datos_pallets(full_recalc: bool = False, box_codes=None):
+def obtener_datos_pallets(full_recalc: bool = False, box_codes=None, connection=None):
     code_filter, params = _filtro_codes_sql(box_codes or [])
     filtro = "" if full_recalc else _filtro_solo_pendientes_sql()
     filtro += code_filter
@@ -190,14 +190,17 @@ def obtener_datos_pallets(full_recalc: bool = False, box_codes=None):
         GROUP BY b.code, b.margin_percent, b.discount;
     """
 
-    conn = get_connection()
-    cursor = conn.cursor(dictionary=True)
-    cursor.execute(query, params)
-    rows = cursor.fetchall()
-    cursor.close()
-    conn.close()
-
-    return rows
+    conn = connection if connection is not None else get_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(query, params)
+        return cursor.fetchall()
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if connection is None:
+            conn.close()
 
 
 # =================================================
@@ -241,14 +244,35 @@ def recalcular_finanzas(full_recalc: bool = False, box_codes=None):
         return
 
     conn = get_connection()
-    cursor = conn.cursor()
+    cursor = None
     n_items_total = 0
+    updated = 0
+    skipped = 0
 
     try:
+        conn.start_transaction(isolation_level="READ COMMITTED")
+        cursor = conn.cursor()
         t_loop = time.perf_counter()
-        for i, d in enumerate(datos, start=1):
+        for i, d in enumerate(sorted(datos, key=lambda row: row["code"]), start=1):
 
             code = d["code"]
+            # Lock before reading claims or financial inputs. Checkout locks boxes first.
+            cursor.execute("SELECT status FROM boxes WHERE code=%s FOR UPDATE", (code,))
+            current = cursor.fetchone()
+            if not current or current[0] not in ('Disponible', 'Reservado'):
+                skipped += 1
+                continue
+            cursor.execute("SELECT owner FROM storefront_claims WHERE code=%s FOR UPDATE", (code,))
+            if cursor.fetchone():
+                skipped += 1
+                print(f"{code}: precio pactado conservado por pedido web", flush=True)
+                continue
+            # Initial candidates may be stale after waiting for a competing transaction.
+            fresh = obtener_datos_pallets(full_recalc=full_recalc, box_codes=[code], connection=conn)
+            if not fresh:
+                skipped += 1
+                continue
+            d = fresh[0]
             pvp_total = float(d["pvp_total"] or 0)
             coste_total = float(d["coste_total"] or 0)
             total_units = int(d["total_units"] or 0)
@@ -318,6 +342,7 @@ def recalcular_finanzas(full_recalc: bool = False, box_codes=None):
                     (precio_lote_ud, code, asin),
                 )
 
+            updated += 1
             print(
                 f"✔ [{i}/{len(datos)}] {code} | uds={total_units} | "
                 f"PVP total={pvp_total:.2f} € | precio final={precio_final:.2f} € | "
@@ -328,7 +353,7 @@ def recalcular_finanzas(full_recalc: bool = False, box_codes=None):
         print("\n💾 Confirmando transacción (COMMIT)…", flush=True)
         conn.commit()
         print(
-            f"\n🎉 Finanzas completadas | {len(datos)} pallets | {n_items_total} líneas en box_items | "
+            f"\n🎉 Finanzas completadas | {updated} pallets | {skipped} omitidos | {n_items_total} líneas en box_items | "
             f"bucle {time.perf_counter() - t_loop:.1f}s | total {time.perf_counter() - t0:.1f}s\n",
             flush=True,
         )
@@ -337,7 +362,8 @@ def recalcular_finanzas(full_recalc: bool = False, box_codes=None):
         print(f"\n❌ Error en recálculo financiero (ROLLBACK): {e}\n", flush=True)
         raise
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
         conn.close()
 
 
