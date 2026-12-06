@@ -18,6 +18,7 @@ for _p in (REPO_ROOT, BASE_DIR):
         sys.path.insert(0, _p)
 
 from db import get_connection
+from pipeline.sale_prices import load_overrides, exceptional_price, allocate_unit_prices
 load_dotenv()
 
 # =================================================
@@ -213,6 +214,8 @@ def recalcular_finanzas(full_recalc: bool = False, box_codes=None):
     except Exception:
         pass
 
+    # Validate the complete configuration before reading or writing any DB data.
+    overrides = load_overrides(Path(__file__).with_name("sale_price_overrides.json"))
     t0 = time.perf_counter()
     scope = f" | scope={len(box_codes)} pallets" if box_codes else ""
     modo = "TODOS Disponible/Reservado (--full)" if full_recalc else "solo pendientes (sin datos financieros o ítems sin precio_lote_ud)"
@@ -286,6 +289,12 @@ def recalcular_finanzas(full_recalc: bool = False, box_codes=None):
             # =========================
             base_price = round(pvp_total * (margin / 100), 2)
             precio_final = round(base_price * (1 - discount / 100), 2)
+            override = overrides.get(code)
+            if override is not None:
+                precio_final = exceptional_price(override, d["coste_total"] or 0)
+                cursor.execute("SELECT id, quantity, pvp_ud FROM box_items WHERE box_code=%s ORDER BY id", (code,))
+                allocation_items = [dict(id=identity, quantity=quantity, pvp_ud=pvp) for identity, quantity, pvp in cursor.fetchall()]
+                unit_prices = allocate_unit_prices(allocation_items, precio_final)
             rate = round((coste_total / pvp_total) * 100, 2) if pvp_total > 0 else 0.0
 
             cursor.execute(
@@ -313,35 +322,19 @@ def recalcular_finanzas(full_recalc: bool = False, box_codes=None):
             # =========================
             # ITEMS
             # =========================
-            cursor.execute(
-                """
-                SELECT asin, pvp_ud
-                FROM box_items
-                WHERE box_code = %s
-                """,
-                (code,),
-            )
-
-            items = cursor.fetchall()
+            if override is not None:
+                items = allocation_items
+                for item in items:
+                    cursor.execute("UPDATE box_items SET precio_lote_ud=%s WHERE id=%s AND box_code=%s",
+                                   (unit_prices[item['id']], item['id'], code))
+            else:
+                cursor.execute("SELECT asin, pvp_ud FROM box_items WHERE box_code=%s", (code,))
+                items = cursor.fetchall()
+                for asin, pvp_ud in items:
+                    precio_lote_ud = round(float(pvp_ud or 0) * (margin / 100) * (1 - discount / 100), 2)
+                    cursor.execute("UPDATE box_items SET precio_lote_ud=%s WHERE box_code=%s AND asin=%s",
+                                   (precio_lote_ud, code, asin))
             n_items_total += len(items)
-
-            for asin, pvp_ud in items:
-
-                pvp_ud = float(pvp_ud or 0)
-
-                precio_lote_ud = round(
-                    pvp_ud * (margin / 100) * (1 - discount / 100),
-                    2,
-                )
-
-                cursor.execute(
-                    """
-                    UPDATE box_items
-                    SET precio_lote_ud = %s
-                    WHERE box_code = %s AND asin = %s
-                    """,
-                    (precio_lote_ud, code, asin),
-                )
 
             updated += 1
             print(
