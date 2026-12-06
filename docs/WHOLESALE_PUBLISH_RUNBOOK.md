@@ -237,7 +237,7 @@ ls -lt wholesale/web/output/categorias | head
 Abrir en la web publica algunos pallets nuevos:
 
 ```text
-https://www.bestcash.es/lotes/MP1237.html
+https://ventadelotes.bestcash.es/lotes/MP1237.html
 ```
 
 ## Publicar pallets concretos
@@ -403,7 +403,7 @@ ssh -L 8091:127.0.0.1:8091 root@212.227.90.202
 Abrir la ficha del pallet con `admin=1`, por ejemplo:
 
 ```text
-https://www.bestcash.es/lotes/MP1237.html?admin=1
+https://ventadelotes.bestcash.es/lotes/MP1237.html?admin=1
 ```
 
 La primera vez pedira:
