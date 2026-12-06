@@ -28,7 +28,7 @@ db_config = None  # mantenido por compatibilidad, pero no se usa directamente
 
 def _normalize_box_code(value):
     value = (value or "").strip().upper()
-    return value if re.fullmatch(r"M[PL]\d+", value) else None
+    return value if re.fullmatch(r"(?:M[PL]|BCP)\d+", value) else None
 
 
 def _read_lines(path):
@@ -186,6 +186,7 @@ def obtener_datos_pallets(full_recalc: bool = False, box_codes=None, connection=
         ) ad ON bi.asin = ad.ASIN
 
         WHERE b.status IN ('Disponible','Reservado')
+          AND b.code NOT REGEXP '^BCP[0-9]+$' -- scanned pallets retain source costs and reviewed sale prices
         {filtro}
         GROUP BY b.code, b.margin_percent, b.discount;
     """

@@ -63,6 +63,19 @@ class Tests(unittest.TestCase):
    ns['materialize'](q,queued);ns['materialize'](q,queued)
    q.execute('SELECT cost,precio_final,units FROM boxes WHERE code=%s',(r['code'],));b=q.fetchone();self.assertEqual(b['precio_final'],Decimal('50'));self.assertEqual(b['cost'],Decimal('1.24'));self.assertEqual(b['units'],1)
    q.execute('SELECT count(*) n FROM box_items WHERE box_code=%s',(r['code'],));self.assertEqual(q.fetchone()['n'],1)
+  # The legacy finance pipeline must preserve the real worker's source snapshots.
+  from unittest.mock import patch
+  import test_pipeline_orders_mysql as pipeline
+  def financial_snapshot():
+   with self.s.inventory.tx() as q:
+    q.execute('SELECT * FROM boxes WHERE code=%s',(r['code'],));box=q.fetchone()
+    q.execute('SELECT * FROM box_items WHERE box_code=%s ORDER BY id',(r['code'],));return box,q.fetchall()
+  before=financial_snapshot()
+  with patch.object(pipeline.finance,'get_connection',side_effect=connect):
+   for full in (False,True):
+    pipeline.finance.recalcular_finanzas(full_recalc=full,box_codes=[r['code']])
+    self.assertEqual(financial_snapshot(),before)
+
  def test_require_physical_confirmation(self):
   r=self.ready()
   with self.assertRaises(ValueError):p.publish(self.s,'admin',{'id':r['id'],'version':r['version']})
